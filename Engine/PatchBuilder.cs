@@ -54,6 +54,7 @@ public sealed record EditedRecordPlan(
     string FormKey,
     string? EditorId,
     string BasedOnWinner,
+    bool RequiresSensitiveWriteOptIn,
     IReadOnlyList<AppliedField> SetFields,
     IReadOnlyList<string> AddedKeywords,
     IReadOnlyList<string> RemovedKeywords,
@@ -64,12 +65,14 @@ public sealed record PatchedRecordPlan(
     string FormKey,
     string? EditorId,
     string BasedOnWinner,
+    bool RequiresSensitiveWriteOptIn,
     IReadOnlyList<AppliedField> AppliedFields);
 
 public sealed record AdaptedRecordPlan(
     string RecordType,
     string TargetFormKey,
     string? TargetEditorId,
+    bool RequiresSensitiveWriteOptIn,
     string SourceFormKey,
     string? SourceEditorId,
     string SourcePlugin,
@@ -100,17 +103,21 @@ public static class PatchBuilder
         headerAuthor is not null && AcceptedAuthors.Contains(headerAuthor, StringComparer.Ordinal);
 
     public static List<PatchedRecordPlan> Build(
-        LoadedLoadOrder loadOrder, IReadOnlyList<PatchRecordSpec> specs, SkyrimMod mod)
+        LoadedLoadOrder loadOrder,
+        IReadOnlyList<PatchRecordSpec> specs,
+        SkyrimMod mod,
+        IReadOnlySet<string>? allowSensitiveWritesFor = null)
     {
         var plan = new List<PatchedRecordPlan>();
 
         foreach (var spec in specs)
         {
             var kind = RecordTypeRegistry.Resolve(spec.RecordType);
+            kind.EnsureWritable("create_patch", allowSensitiveWritesFor);
             var chain = RecordResolver.FindChain(loadOrder, kind, spec.Record);
 
             var winner = chain[^1];
-            var target = kind.GetOrAddAsOverride(mod, winner.Record);
+            var target = kind.GetOrAddAsOverride(mod, winner.Record, allowSensitiveWritesFor);
 
             var applied = new List<AppliedField>();
 
@@ -132,7 +139,7 @@ public static class PatchBuilder
 
                     var fields = bySource.Select(f => f.Key).ToArray();
                     var mask = BuildTranslationMask(kind, fields);
-                    kind.DeepCopyIn(target, source.Record, mask);
+                    kind.DeepCopyIn(target, source.Record, mask, allowSensitiveWritesFor);
 
                     foreach (var field in fields)
                     {
@@ -147,6 +154,7 @@ public static class PatchBuilder
                 target.FormKey.ToString(),
                 target.EditorID,
                 winner.Plugin,
+                kind.RequiresSensitiveWriteOptIn,
                 applied));
         }
 
@@ -171,8 +179,11 @@ public static class PatchBuilder
         IReadOnlyList<string> targetRecords,
         IReadOnlyList<string>? fields,
         bool mergeKeywords,
-        SkyrimMod mod)
+        SkyrimMod mod,
+        IReadOnlySet<string>? allowSensitiveWritesFor = null)
     {
+        kind.EnsureWritable("adapt_record", allowSensitiveWritesFor);
+
         // The reference's WINNING override = its final integrated state.
         var sourceChain = RecordResolver.FindChain(loadOrder, kind, sourceRecord);
         var source = sourceChain[^1];
@@ -190,13 +201,13 @@ public static class PatchBuilder
                     $"Target '{targetId}' resolves to the same record as the source — nothing to adapt.");
             }
 
-            var target = kind.GetOrAddAsOverride(mod, winner.Record);
+            var target = kind.GetOrAddAsOverride(mod, winner.Record, allowSensitiveWritesFor);
 
             var copied = new List<AppliedField>();
             if (fields is { Count: > 0 })
             {
                 var mask = BuildTranslationMask(kind, fields);
-                kind.DeepCopyIn(target, source.Record, mask);
+                kind.DeepCopyIn(target, source.Record, mask, allowSensitiveWritesFor);
 
                 foreach (var field in fields)
                 {
@@ -212,6 +223,7 @@ public static class PatchBuilder
                 kind.Name,
                 target.FormKey.ToString(),
                 target.EditorID,
+                kind.RequiresSensitiveWriteOptIn,
                 source.Record.FormKey.ToString(),
                 source.Record.EditorID,
                 source.Plugin,
@@ -228,7 +240,10 @@ public static class PatchBuilder
     /// This is the 'type into the xEdit cell' capability — no reference record involved.
     /// </summary>
     public static List<EditedRecordPlan> BuildEdits(
-        LoadedLoadOrder loadOrder, IReadOnlyList<FieldEditSpec> specs, SkyrimMod mod)
+        LoadedLoadOrder loadOrder,
+        IReadOnlyList<FieldEditSpec> specs,
+        SkyrimMod mod,
+        IReadOnlySet<string>? allowSensitiveWritesFor = null)
     {
         var keywordKind = RecordTypeRegistry.Resolve("Keyword");
         var plan = new List<EditedRecordPlan>();
@@ -245,9 +260,10 @@ public static class PatchBuilder
             }
 
             var kind = RecordTypeRegistry.Resolve(spec.RecordType);
+            kind.EnsureWritable("set_record_fields", allowSensitiveWritesFor);
             var chain = RecordResolver.FindChain(loadOrder, kind, spec.Record);
             var winner = chain[^1];
-            var target = kind.GetOrAddAsOverride(mod, winner.Record);
+            var target = kind.GetOrAddAsOverride(mod, winner.Record, allowSensitiveWritesFor);
 
             var setFields = new List<AppliedField>();
             var warnings = new List<string>();
@@ -282,6 +298,7 @@ public static class PatchBuilder
                 target.FormKey.ToString(),
                 target.EditorID,
                 winner.Plugin,
+                kind.RequiresSensitiveWriteOptIn,
                 setFields,
                 added,
                 removed,

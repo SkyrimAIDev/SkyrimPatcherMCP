@@ -213,7 +213,7 @@ The server pushes a consultation policy to agents at three levels: the MCP serve
 
 **Diffing**: `diff_record` reflects over the record's Mutagen getter interface, renders each field to a canonical string (form links as FormKeys, collections truncated with counts, byte blobs as lengths, nested structures recursively), and compares strings. Bookkeeping fields (FormVersion, VersionControl, etc.) are excluded.
 
-**Record types**: a curated set of 23 top-level groups (see `list_record_types`) plus placed NPCs/objects, read across the CELL/WRLD hierarchy for `disable_plugin_placements`, `find_world_placements`, `summarize_worldspace_footprint`, and `remove_from_world_placements`. Cell/worldspace *record* edits (interior lighting, music, water) are not yet supported — the worldspace tools read placements and toggle the Initially-Disabled header flag, they do not edit cell records.
+**Record types**: a curated set of top-level groups (see `list_record_types`) plus placed NPCs/objects, read across the CELL/WRLD hierarchy for `disable_plugin_placements`, `find_world_placements`, `summarize_worldspace_footprint`, and `remove_from_world_placements`. Cell/worldspace *record* edits (interior lighting, music, water) are not yet supported — the worldspace tools read placements and toggle the Initially-Disabled header flag, they do not edit cell records. The generic lookup tools include NPC-generation support records such as voice types (`VTYP`), AI packages (`PACK`), head parts (`HDPT`), color forms (`CLFM`), and classes (`CLAS`); writes to those high-blast-radius support records require naming the specific type in `allowSensitiveWritesFor`, e.g. `["VoiceType"]`, in generic patch-writing tools.
 
 ## Pinned versions — read before bumping
 

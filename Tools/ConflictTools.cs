@@ -14,12 +14,17 @@ public static class ConflictTools
         new(JsonSerializerDefaults.Web); // compact output — saves agent tokens
 
     [McpServerTool(Name = "list_record_types")]
-    [Description("Lists the record types get_conflicts and diff_record can work with (weapons, armor, NPCs, leveled lists, etc.).")]
+    [Description("Lists supported record types, aliases, and whether each type requires allowSensitiveWritesFor for patch-writing tools.")]
     public static string ListRecordTypes() => ToolGuard.Run("list_record_types", () =>
     {
         return JsonSerializer.Serialize(new
         {
-            recordTypes = RecordTypeRegistry.All.Select(k => new { name = k.Name, aliases = k.Aliases }),
+            recordTypes = RecordTypeRegistry.All.Select(k => new
+            {
+                name = k.Name,
+                aliases = k.Aliases,
+                requiresSensitiveWriteOptIn = k.RequiresSensitiveWriteOptIn,
+            }),
         }, Json);
     });
 

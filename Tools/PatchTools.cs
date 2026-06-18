@@ -82,16 +82,20 @@ public static class PatchTools
         [Description(ToolText.OverwriteExisting)]
         bool overwriteExisting = false,
         [Description(ToolText.Reload)]
-        bool reload = false) => RunWrite("create_patch", () =>
+        bool reload = false,
+        [Description("Record types allowed for high-blast-radius support-record writes, e.g. ['VoiceType'] or ['VTYP']. Only listed sensitive types are write-enabled.")]
+        string[] allowSensitiveWritesFor = null!) => RunWrite("create_patch", () =>
     {
         if (records.Length == 0)
         {
             throw new ToolInputException("invalid_input", "No records given — nothing to patch.");
         }
 
+        var sensitiveWriteTypes = SensitiveWriteTypes(allowSensitiveWritesFor);
         var target = PreparePatch(patchName, mo2Root, profile, reload, updateExisting);
-        var plan = PatchBuilder.Build(target.LoadOrder, records, target.BaseMod);
+        var plan = PatchBuilder.Build(target.LoadOrder, records, target.BaseMod, sensitiveWriteTypes);
         var staging = WritePatch(target, patchName, dryRun, overwriteExisting);
+        var sensitiveRecords = plan.Where(r => r.RequiresSensitiveWriteOptIn).ToList();
 
         return JsonSerializer.Serialize(new
         {
@@ -109,6 +113,7 @@ public static class PatchTools
                 formKey = r.FormKey,
                 editorId = r.EditorId,
                 basedOnWinner = r.BasedOnWinner,
+                requiresSensitiveWriteOptIn = r.RequiresSensitiveWriteOptIn,
                 appliedFields = r.AppliedFields.Select(f => new
                 {
                     field = f.Field,
@@ -119,10 +124,13 @@ public static class PatchTools
             userReview = dryRun ? new
             {
                 instruction = "Show this preview to the user and confirm every item below before writing. " +
-                              "Flag any selection that was your judgment call rather than their explicit request.",
-                items = plan.SelectMany(r => r.AppliedFields.Select(f =>
-                    $"{r.EditorId ?? r.FormKey}: {f.Field} <- {f.SourcePlugin} = {Truncate(f.ResultingValue)}")),
+                               "Flag any selection that was your judgment call rather than their explicit request.",
+                items = sensitiveRecords.Select(SensitiveForwardReviewItem)
+                    .Concat(plan.SelectMany(r => r.AppliedFields.Select(f =>
+                        $"{r.EditorId ?? r.FormKey}: {f.Field} <- {f.SourcePlugin} = {Truncate(f.ResultingValue)}"))),
             } : null,
+            sensitiveWritesAllowedFor = sensitiveWriteTypes,
+            sensitiveRecordTypesTouched = sensitiveRecords.Select(r => r.RecordType).Distinct(),
             masterWarnings = staging.Warnings,
             nextSteps = NextSteps(staging.Written, target),
         }, Json);
@@ -170,7 +178,9 @@ public static class PatchTools
         [Description(ToolText.OverwriteExisting)]
         bool overwriteExisting = false,
         [Description(ToolText.Reload)]
-        bool reload = false) => RunWrite("adapt_record", () =>
+        bool reload = false,
+        [Description("Record types allowed for high-blast-radius support-record writes, e.g. ['VoiceType'] or ['VTYP']. Only listed sensitive types are write-enabled.")]
+        string[] allowSensitiveWritesFor = null!) => RunWrite("adapt_record", () =>
     {
         if (targetRecords.Length == 0)
         {
@@ -184,12 +194,15 @@ public static class PatchTools
         }
 
         var kind = RecordTypeRegistry.Resolve(recordType);
+        var sensitiveWriteTypes = SensitiveWriteTypes(allowSensitiveWritesFor);
         var target = PreparePatch(patchName, mo2Root, profile, reload, updateExisting);
 
         var plan = PatchBuilder.BuildAdaptation(
-            target.LoadOrder, kind, sourceRecord, targetRecords, fields, mergeKeywords, target.BaseMod);
+            target.LoadOrder, kind, sourceRecord, targetRecords, fields, mergeKeywords, target.BaseMod,
+            sensitiveWriteTypes);
 
         var staging = WritePatch(target, patchName, dryRun, overwriteExisting);
+        var sensitiveRecords = plan.Where(r => r.RequiresSensitiveWriteOptIn).ToList();
 
         return JsonSerializer.Serialize(new
         {
@@ -212,6 +225,7 @@ public static class PatchTools
             {
                 formKey = r.TargetFormKey,
                 editorId = r.TargetEditorId,
+                requiresSensitiveWriteOptIn = r.RequiresSensitiveWriteOptIn,
                 copiedFields = r.CopiedFields.Select(f => new
                 {
                     field = f.Field,
@@ -225,11 +239,14 @@ public static class PatchTools
                 instruction = "Show this preview to the user and confirm every item below before writing. " +
                               "Field copies that change the item's nature (armor class, stats, value, slots) " +
                               "are judgment calls — ask explicitly.",
-                items = plan.SelectMany(r =>
-                    r.CopiedFields.Select(f =>
-                            $"{r.TargetEditorId ?? r.TargetFormKey}: {f.Field} <- reference = {Truncate(f.ResultingValue)}")
-                        .Append($"{r.TargetEditorId ?? r.TargetFormKey}: +{r.AddedKeywords.Count} keywords from reference")),
+                items = sensitiveRecords.Select(SensitiveAdaptReviewItem)
+                    .Concat(plan.SelectMany(r =>
+                        r.CopiedFields.Select(f =>
+                                $"{r.TargetEditorId ?? r.TargetFormKey}: {f.Field} <- reference = {Truncate(f.ResultingValue)}")
+                            .Append($"{r.TargetEditorId ?? r.TargetFormKey}: +{r.AddedKeywords.Count} keywords from reference"))),
             } : null,
+            sensitiveWritesAllowedFor = sensitiveWriteTypes,
+            sensitiveRecordTypesTouched = sensitiveRecords.Select(r => r.RecordType).Distinct(),
             masterWarnings = staging.Warnings,
             nextSteps = NextSteps(staging.Written, target),
         }, Json);
@@ -261,16 +278,20 @@ public static class PatchTools
         [Description(ToolText.OverwriteExisting)]
         bool overwriteExisting = false,
         [Description(ToolText.Reload)]
-        bool reload = false) => RunWrite("set_record_fields", () =>
+        bool reload = false,
+        [Description("Record types allowed for high-blast-radius support-record writes, e.g. ['VoiceType'] or ['VTYP']. Only listed sensitive types are write-enabled.")]
+        string[] allowSensitiveWritesFor = null!) => RunWrite("set_record_fields", () =>
     {
         if (edits.Length == 0)
         {
             throw new ToolInputException("invalid_input", "No edits given — nothing to do.");
         }
 
+        var sensitiveWriteTypes = SensitiveWriteTypes(allowSensitiveWritesFor);
         var target = PreparePatch(patchName, mo2Root, profile, reload, updateExisting);
-        var plan = PatchBuilder.BuildEdits(target.LoadOrder, edits, target.BaseMod);
+        var plan = PatchBuilder.BuildEdits(target.LoadOrder, edits, target.BaseMod, sensitiveWriteTypes);
         var staging = WritePatch(target, patchName, dryRun, overwriteExisting);
+        var sensitiveRecords = plan.Where(r => r.RequiresSensitiveWriteOptIn).ToList();
 
         return JsonSerializer.Serialize(new
         {
@@ -288,6 +309,7 @@ public static class PatchTools
                 formKey = r.FormKey,
                 editorId = r.EditorId,
                 basedOnWinner = r.BasedOnWinner,
+                requiresSensitiveWriteOptIn = r.RequiresSensitiveWriteOptIn,
                 setFields = r.SetFields.Select(f => new { field = f.Field, resultingValue = f.ResultingValue }),
                 addedKeywords = r.AddedKeywords,
                 removedKeywords = r.RemovedKeywords,
@@ -297,11 +319,14 @@ public static class PatchTools
             {
                 instruction = "Show this preview to the user and confirm every value below before writing — " +
                               "explicit values must reflect the user's stated intent, not your own choices.",
-                items = plan.SelectMany(r =>
-                    r.SetFields.Select(f => $"{r.EditorId ?? r.FormKey}: {f.Field} = {Truncate(f.ResultingValue)}")
-                        .Concat(r.AddedKeywords.Select(k => $"{r.EditorId ?? r.FormKey}: +keyword {k}"))
-                        .Concat(r.RemovedKeywords.Select(k => $"{r.EditorId ?? r.FormKey}: -keyword {k}"))),
+                items = sensitiveRecords.Select(SensitiveEditReviewItem)
+                    .Concat(plan.SelectMany(r =>
+                        r.SetFields.Select(f => $"{r.EditorId ?? r.FormKey}: {f.Field} = {Truncate(f.ResultingValue)}")
+                            .Concat(r.AddedKeywords.Select(k => $"{r.EditorId ?? r.FormKey}: +keyword {k}"))
+                            .Concat(r.RemovedKeywords.Select(k => $"{r.EditorId ?? r.FormKey}: -keyword {k}")))),
             } : null,
+            sensitiveWritesAllowedFor = sensitiveWriteTypes,
+            sensitiveRecordTypesTouched = sensitiveRecords.Select(r => r.RecordType).Distinct(),
             masterWarnings = staging.Warnings,
             nextSteps = NextSteps(staging.Written, target),
         }, Json);
@@ -547,6 +572,33 @@ public static class PatchTools
 
         return "Install the staged .esp as a new mod in MO2 (place it last in the load order) and verify in xEdit before playing.";
     }
+
+    private static IReadOnlySet<string> SensitiveWriteTypes(string[]? allowSensitiveWritesFor)
+    {
+        if (allowSensitiveWritesFor is null || allowSensitiveWritesFor.Length == 0)
+        {
+            return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var raw in allowSensitiveWritesFor)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) continue;
+            var kind = RecordTypeRegistry.Resolve(raw);
+            names.Add(kind.Name);
+        }
+
+        return names;
+    }
+
+    private static string SensitiveForwardReviewItem(PatchedRecordPlan record) =>
+        $"SENSITIVE: {record.RecordType} {record.EditorId ?? record.FormKey} ({record.FormKey}) forwarded from {record.BasedOnWinner}";
+
+    private static string SensitiveAdaptReviewItem(AdaptedRecordPlan record) =>
+        $"SENSITIVE: {record.RecordType} {record.TargetEditorId ?? record.TargetFormKey} ({record.TargetFormKey}) adapted from {record.SourceEditorId ?? record.SourceFormKey}";
+
+    private static string SensitiveEditReviewItem(EditedRecordPlan record) =>
+        $"SENSITIVE: {record.RecordType} {record.EditorId ?? record.FormKey} ({record.FormKey}) edited from {record.BasedOnWinner}";
 
     private static string Truncate(string value) =>
         value.Length <= 120 ? value : value[..117] + "...";

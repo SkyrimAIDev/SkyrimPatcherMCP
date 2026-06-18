@@ -4,21 +4,51 @@ using Mutagen.Bethesda.Skyrim;
 
 namespace SkyrimPatcherMcp.Engine;
 
-/// <param name="Name">Canonical name exposed to users.</param>
-/// <param name="Aliases">Accepted alternative spellings (incl. xEdit signatures).</param>
-/// <param name="Records">Enumerates that top-level group on a mod getter.</param>
-/// <param name="GetterInterface">The Mutagen getter interface — drives reflection-based field diffing.</param>
-/// <param name="TranslationMaskType">Loqui translation mask type — drives selective field copying.</param>
-/// <param name="GetOrAddAsOverride">Pulls a record into a patch mod as an override (typed dispatch).</param>
-/// <param name="DeepCopyIn">Copies masked fields from a source getter onto a settable record (typed dispatch).</param>
-public sealed record RecordKind(
-    string Name,
-    string[] Aliases,
-    Func<ISkyrimModGetter, IEnumerable<IMajorRecordGetter>> Records,
-    Type GetterInterface,
-    Type TranslationMaskType,
-    Func<ISkyrimMod, IMajorRecordGetter, IMajorRecord> GetOrAddAsOverride,
-    Action<IMajorRecord, IMajorRecordGetter, object?> DeepCopyIn);
+public sealed class RecordKind(
+    string name,
+    string[] aliases,
+    Func<ISkyrimModGetter, IEnumerable<IMajorRecordGetter>> records,
+    Type getterInterface,
+    Type translationMaskType,
+    Func<ISkyrimMod, IMajorRecordGetter, IMajorRecord> getOrAddAsOverride,
+    Action<IMajorRecord, IMajorRecordGetter, object?> deepCopyIn,
+    bool requiresSensitiveWriteOptIn = false)
+{
+    public string Name { get; } = name;
+    public string[] Aliases { get; } = aliases;
+    public Func<ISkyrimModGetter, IEnumerable<IMajorRecordGetter>> Records { get; } = records;
+    public Type GetterInterface { get; } = getterInterface;
+    public Type TranslationMaskType { get; } = translationMaskType;
+    public bool RequiresSensitiveWriteOptIn { get; } = requiresSensitiveWriteOptIn;
+
+    public void EnsureWritable(string tool, IReadOnlySet<string>? allowSensitiveWritesFor = null)
+    {
+        if (RequiresSensitiveWriteOptIn && allowSensitiveWritesFor?.Contains(Name) != true)
+        {
+            throw new ToolInputException("sensitive_write_requires_opt_in",
+                $"{Name} records require explicit write opt-in; add {Name} to allowSensitiveWritesFor to use {tool} on them.");
+        }
+    }
+
+    public IMajorRecord GetOrAddAsOverride(
+        ISkyrimMod mod,
+        IMajorRecordGetter record,
+        IReadOnlySet<string>? allowSensitiveWritesFor = null)
+    {
+        EnsureWritable("patch-writing tools", allowSensitiveWritesFor);
+        return getOrAddAsOverride(mod, record);
+    }
+
+    public void DeepCopyIn(
+        IMajorRecord target,
+        IMajorRecordGetter source,
+        object? mask,
+        IReadOnlySet<string>? allowSensitiveWritesFor = null)
+    {
+        EnsureWritable("patch-writing tools", allowSensitiveWritesFor);
+        deepCopyIn(target, source, mask);
+    }
+}
 
 /// <summary>
 /// Curated set of the top-level record groups modders actually patch.
@@ -112,6 +142,31 @@ public static class RecordTypeRegistry
             m => m.Outfits, typeof(IOutfitGetter), typeof(Outfit.TranslationMask),
             (mod, r) => mod.Outfits.GetOrAddAsOverride((IOutfitGetter)r),
             (t, s, m) => ((Outfit)t).DeepCopyIn((IOutfitGetter)s, (Outfit.TranslationMask?)m)),
+        new("VoiceType", ["voice", "voices", "vtyp", "voicetype", "voicetypes"],
+            m => m.VoiceTypes, typeof(IVoiceTypeGetter), typeof(VoiceType.TranslationMask),
+            (mod, r) => mod.VoiceTypes.GetOrAddAsOverride((IVoiceTypeGetter)r),
+            (t, s, m) => ((VoiceType)t).DeepCopyIn((IVoiceTypeGetter)s, (VoiceType.TranslationMask?)m),
+            requiresSensitiveWriteOptIn: true),
+        new("Package", ["packages", "pack", "aiPackage", "aiPackages"],
+            m => m.Packages, typeof(IPackageGetter), typeof(Package.TranslationMask),
+            (mod, r) => mod.Packages.GetOrAddAsOverride((IPackageGetter)r),
+            (t, s, m) => ((Package)t).DeepCopyIn((IPackageGetter)s, (Package.TranslationMask?)m),
+            requiresSensitiveWriteOptIn: true),
+        new("HeadPart", ["headparts", "headpart", "hdpt"],
+            m => m.HeadParts, typeof(IHeadPartGetter), typeof(HeadPart.TranslationMask),
+            (mod, r) => mod.HeadParts.GetOrAddAsOverride((IHeadPartGetter)r),
+            (t, s, m) => ((HeadPart)t).DeepCopyIn((IHeadPartGetter)s, (HeadPart.TranslationMask?)m),
+            requiresSensitiveWriteOptIn: true),
+        new("ColorRecord", ["color", "colors", "clfm", "colorrecord", "colorrecords"],
+            m => m.Colors, typeof(IColorRecordGetter), typeof(ColorRecord.TranslationMask),
+            (mod, r) => mod.Colors.GetOrAddAsOverride((IColorRecordGetter)r),
+            (t, s, m) => ((ColorRecord)t).DeepCopyIn((IColorRecordGetter)s, (ColorRecord.TranslationMask?)m),
+            requiresSensitiveWriteOptIn: true),
+        new("Class", ["classes", "clas"],
+            m => m.Classes, typeof(IClassGetter), typeof(Class.TranslationMask),
+            (mod, r) => mod.Classes.GetOrAddAsOverride((IClassGetter)r),
+            (t, s, m) => ((Class)t).DeepCopyIn((IClassGetter)s, (Class.TranslationMask?)m),
+            requiresSensitiveWriteOptIn: true),
         new("ConstructibleObject", ["cobj", "recipe", "recipes", "constructibleobjects"],
             m => m.ConstructibleObjects, typeof(IConstructibleObjectGetter), typeof(ConstructibleObject.TranslationMask),
             (mod, r) => mod.ConstructibleObjects.GetOrAddAsOverride((IConstructibleObjectGetter)r),

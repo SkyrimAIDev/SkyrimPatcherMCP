@@ -53,8 +53,16 @@ Paste `%LOCALAPPDATA%\ModOrganizer` into Explorer's address bar to find your ins
 ### Register with Claude Code
 
 ```
-claude mcp add --transport stdio --scope user --env MO2_ROOT=C:\path\to\your\MO2 skyrim-patcher -- C:\path\to\SkyrimPatcherMcp\bin\Release\net8.0\SkyrimPatcherMcp.exe
+claude mcp add --scope user --transport stdio skyrim-patcher --env MO2_ROOT=C:\path\to\your\MO2 -- C:\path\to\SkyrimPatcherMcp\bin\Release\net8.0\SkyrimPatcherMcp.exe
 ```
+
+Argument order matters with current `claude` CLI versions: the server name (`skyrim-patcher`) must come **before** `--env`, whose value list is variadic and will otherwise swallow the name (you'll get `error: missing required argument`). The `--` then separates the env vars from the server command. If any path contains spaces, quote it — in **PowerShell** wrap the whole `KEY=value` and the `.exe` path in double quotes:
+
+```powershell
+claude mcp add --scope user --transport stdio skyrim-patcher --env "MO2_ROOT=C:\Games\My MO2" -- "C:\path\to\SkyrimPatcherMcp\bin\Release\net8.0\SkyrimPatcherMcp.exe"
+```
+
+Verify it registered and is reachable with `claude mcp get skyrim-patcher` (Status should read `✔ Connected`), then restart Claude Code so the tools load into your session.
 
 ### Register with Claude Desktop
 
@@ -78,6 +86,53 @@ npx @modelcontextprotocol/inspector bin/Release/net8.0/SkyrimPatcherMcp.exe
 ```
 
 Call `list_profiles` with `mo2Root` set to your MO2 folder — you should see your profiles. Note: when rebuilding, kill running server instances first (`taskkill /IM SkyrimPatcherMcp.exe /F`) — connected clients keep the exe locked.
+
+## Getting started: your first conversation
+
+You don't drive this server with commands or scripts — you talk to it in plain English through your MCP client (Claude Code or Claude Desktop) and the assistant picks the right tool. **You do not need to be a Mutagen or xEdit user.** Mutagen is just the library this server is built on; it parses your plugins for you. Knowing basic modding vocabulary (load order, masters, conflicts, leveled lists) helps you read the answers, but you never write code or open xEdit.
+
+Everything in this section is **read-only** — a safe way to confirm the server sees your setup. Writing patches is a separate, opt-in step that is dry-run by default and only ever lands in a staging folder (see [Safety model](#safety-model)).
+
+Ask these one at a time, in your MCP client:
+
+1. **"Which MO2 profiles do I have, and which one is active?"**
+   Reads `ModOrganizer.ini` and lists your profiles, marking the selected one — a good first check that `MO2_ROOT` points at the right place.
+
+2. **"Show me the first 20 plugins in my load order."**
+   Each plugin with its load-order position, whether it's enabled, and which mod folder (or `overwrite`/game data) physically supplies the file.
+
+3. **"Run a health check on my load order."**
+   The load-order "hello world." It scans for what actually breaks a game and reports plugin-slot usage against the engine's 254 full-slot limit. On a healthy 600+ plugin list it looks like this:
+
+   ```json
+   {
+     "profile": "Witcher in Skyrim",
+     "pluginsScanned": 613,
+     "slotUsage": { "fullSlots": 79, "fullSlotLimit": 254, "fullSlotsRemaining": 175, "lightSlots": 534 },
+     "issues": {
+       "missingOrDisabledMasters":     { "count": 0, "entries": [] },
+       "mastersLoadingAfterDependent": { "count": 0, "entries": [] },
+       "missingPluginFiles":           { "count": 0, "entries": [] },
+       "failedToParse":                { "count": 0, "entries": [] }
+     },
+     "eslFlagCandidates": { "count": 4, "entries": [ /* plugins that could be ESL-flagged to free full slots */ ] }
+   }
+   ```
+
+   All-zero `issues` means nothing is obviously broken; a non-empty `mastersLoadingAfterDependent` or `missingOrDisabledMasters` is the usual culprit behind a crash on load. (The first record-scanning call opens every enabled plugin, so it takes ~a minute on a 3,500-plugin list, a few seconds on a small one; results are cached for the session — pass `reload` after you change something in MO2.)
+
+4. **"Open the header of `Dawnguard.esm`."**
+   Author, masters, record count, and ESM/ESL flags for one plugin — a quick way to confirm a specific file parses and see what it depends on.
+
+That's the core load-order loop: **list → inspect → audit.** From there you can go deeper — *"what conflicts with Skyrim.esm's weapons?"*, *"diff the Iron Sword across my load order"*, or the snapshot workflow below.
+
+### Around a modlist change
+
+5. **"Snapshot my load order and call it `before-update`."** — saves every plugin's name, enabled state, source, and file size/timestamp to the staging area.
+6. *(now make your change in MO2 — add, remove, or reorder mods)*
+7. **"Compare my current load order to the `before-update` snapshot."** — reports exactly what was added, removed, enabled/disabled, moved in order, or changed on disk: the answer to *"what changed since it last worked?"*
+
+> The server refuses to read or write while `SkyrimSE.exe` is running — close the game (and let MO2 finish releasing files) first.
 
 ## Why no VFS
 

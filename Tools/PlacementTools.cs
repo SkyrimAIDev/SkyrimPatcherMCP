@@ -46,7 +46,7 @@ public static class PlacementTools
         [Description(ToolText.OverwriteExisting)]
         bool overwriteExisting = false,
         [Description(ToolText.Reload)]
-        bool reload = false) => ToolGuard.Run("disable_plugin_placements", () =>
+        bool reload = false) => PatchTools.RunWrite("disable_plugin_placements", () =>
     {
         var doNpcs = placementTypes.Equals("npc", StringComparison.OrdinalIgnoreCase) ||
                      placementTypes.Equals("all", StringComparison.OrdinalIgnoreCase);

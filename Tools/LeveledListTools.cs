@@ -357,6 +357,22 @@ public static class LeveledListTools
         var patchTarget = PatchTools.PreparePatch(patchName, mo2Root, profile, reload, updateExisting);
         var loadOrder = patchTarget.LoadOrder;
         var mod = patchTarget.BaseMod;
+
+        // Guard against silently duplicating a list when this create call is re-run in update mode:
+        // the previous patch (loaded as the base) already carries a list with this editor ID, and a
+        // second create would append a duplicate under a fresh FormKey. A brand-new patch has an empty
+        // base, and adding a DISTINCT new list to an existing patch uses a different editorId — neither trips this.
+        var duplicateList = kind.Name == LeveledListEngine.ItemKind
+            ? mod.LeveledItems.Any(r => string.Equals(r.EditorID, editorId, StringComparison.OrdinalIgnoreCase))
+            : mod.LeveledNpcs.Any(r => string.Equals(r.EditorID, editorId, StringComparison.OrdinalIgnoreCase));
+        if (duplicateList)
+        {
+            throw new ToolInputException("duplicate_editor_id",
+                $"This patch already contains a {kind.Name} with editor ID '{editorId}'. Re-running " +
+                "create_leveled_list would add a DUPLICATE list under a new FormKey. Pick a different " +
+                "editorId, or edit the existing list with add_to_leveled_lists / remove_from_leveled_lists.");
+        }
+
         var flagBits = ParseFlags(kind.Name, flags);
         var globalKey = global is null ? (FormKey?)null : RecipeEngine.ResolveAnyFormKey(loadOrder, global);
 

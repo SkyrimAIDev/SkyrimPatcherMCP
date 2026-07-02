@@ -171,6 +171,19 @@ public static class RecipeTools
             {
                 throw new ToolInputException("invalid_input", "A new recipe must have an output item.");
             }
+
+            // Guard against silently duplicating a recipe when create mode is re-run in update mode: the
+            // previous patch (loaded as the base) already carries a COBJ with this editor ID, so a second
+            // create would append a duplicate under a fresh FormKey. Excludes the record we just added.
+            if (target.BaseMod.ConstructibleObjects.Any(r =>
+                    !ReferenceEquals(r, cobj) &&
+                    string.Equals(r.EditorID, cobj.EditorID, StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new ToolInputException("duplicate_editor_id",
+                    $"This patch already contains a recipe with editor ID '{cobj.EditorID}'. Re-running " +
+                    "write_recipe in create mode would add a DUPLICATE COBJ under a new FormKey. Pass 'recipe' " +
+                    "to EDIT the existing one, or choose a different editorId.");
+            }
         }
 
         var staging = PatchTools.WritePatch(target, patchName, dryRun, overwriteExisting);
@@ -380,6 +393,19 @@ public static class RecipeTools
             kind.DeepCopyIn(cobj, refCobj, mask);   // clone chosen components from the reference recipe
             cobj.CreatedObject.SetTo(newKey);        // …but produce the NEW item
             cobj.EditorID = refRecipes.Count == 1 ? baseId : $"{baseId}_{++index}";
+
+            // Guard against silently duplicating recipes when this call is re-run in update mode: a prior
+            // run's clone with the same generated editor ID is already in the base. (Excludes the record we
+            // just added; distinct suffixes keep same-run clones from tripping this.)
+            if (target.BaseMod.ConstructibleObjects.Any(r =>
+                    !ReferenceEquals(r, cobj) &&
+                    string.Equals(r.EditorID, cobj.EditorID, StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new ToolInputException("duplicate_editor_id",
+                    $"This patch already contains a recipe with editor ID '{cobj.EditorID}'. Re-running " +
+                    "adapt_recipe would add DUPLICATE recipes under new FormKeys. Choose a different editorId " +
+                    "base, or remove the earlier recipes first.");
+            }
 
             created.Add(new
             {

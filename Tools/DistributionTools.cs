@@ -158,7 +158,7 @@ public static class DistributionTools
         [Description(ToolText.OverwriteExisting)]
         bool overwriteExisting = false,
         [Description(ToolText.Reload)]
-        bool reload = false) => ToolGuard.Run("add_to_leveled_lists", () =>
+        bool reload = false) => PatchTools.RunWrite("add_to_leveled_lists", () =>
     {
         if ((lists is null or { Length: 0 }) == (mirrorItem is null))
         {

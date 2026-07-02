@@ -53,8 +53,16 @@ Paste `%LOCALAPPDATA%\ModOrganizer` into Explorer's address bar to find your ins
 ### Register with Claude Code
 
 ```
-claude mcp add --transport stdio --scope user --env MO2_ROOT=C:\path\to\your\MO2 skyrim-patcher -- C:\path\to\SkyrimPatcherMcp\bin\Release\net8.0\SkyrimPatcherMcp.exe
+claude mcp add --scope user --transport stdio skyrim-patcher --env MO2_ROOT=C:\path\to\your\MO2 -- C:\path\to\SkyrimPatcherMcp\bin\Release\net8.0\SkyrimPatcherMcp.exe
 ```
+
+Argument order matters with current `claude` CLI versions: the server name (`skyrim-patcher`) must come **before** `--env`, whose value list is variadic and will otherwise swallow the name (you'll get `error: missing required argument`). The `--` then separates the env vars from the server command. If any path contains spaces, quote it — in **PowerShell** wrap the whole `KEY=value` and the `.exe` path in double quotes:
+
+```powershell
+claude mcp add --scope user --transport stdio skyrim-patcher --env "MO2_ROOT=C:\Games\My MO2" -- "C:\path\to\SkyrimPatcherMcp\bin\Release\net8.0\SkyrimPatcherMcp.exe"
+```
+
+Verify it registered and is reachable with `claude mcp get skyrim-patcher` (Status should read `✔ Connected`), then restart Claude Code so the tools load into your session.
 
 ### Register with Claude Desktop
 
